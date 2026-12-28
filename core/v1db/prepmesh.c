@@ -183,26 +183,51 @@ void BrPrepareEdges(br_model *model)
 		prepareEdges(v11m->groups+g, model);
 }
 
+static br_model *compareModel;
+
 /*
- * Comparison function for qsorting pointers to faces
+ * Collision queries visit prepared groups in order and may stop after a
+ * handful of faces. Material addresses vary with the renderer and allocator.
+ * Use the same stable order for faces and vertices so their groups line up.
  */
+static int CompareMaterials(const br_material *a, const br_material *b)
+{
+	int i, order;
+	const char *name_a, *name_b;
+
+	if(a == b)
+		return 0;
+	if(a == NULL)
+		return -1;
+	if(b == NULL)
+		return 1;
+
+	name_a = a->identifier ? a->identifier : "";
+	name_b = b->identifier ? b->identifier : "";
+	order = BrStrCmp(name_a, name_b);
+	if(order != 0)
+		return order;
+
+	/* Keep distinct materials with the same name in separate groups. */
+	for(i = 0; i < compareModel->nfaces; i++) {
+		if(compareModel->faces[i].material == a)
+			return -1;
+		if(compareModel->faces[i].material == b)
+			return 1;
+	}
+	return 0;
+}
+
 static int BR_CALLBACK FacesCompare(const void *p1, const void *p2)
 {
 	const br_face *f1 = *(br_face **)p1, *f2 = *(br_face **)p2;
 
-	if(f1->material > f2->material)
-		return 1;
-	if(f1->material < f2->material)
-		return -1;
-
-	return 0;
+	return CompareMaterials(f1->material, f2->material);
 }
 
 /*
- * Compare temp vertices by  X,Y,Z
+ * Compare temp vertices by X,Y,Z
  */
-static br_model *compareModel;
-
 static int BR_CALLBACK TVCompare_XYZ(const void *p1, const void *p2)
 {
 	const struct prep_vertex *tv1 = *(struct prep_vertex **)p1;
@@ -237,17 +262,16 @@ static int BR_CALLBACK TVCompare_MXYZUVN(const void *p1, const void *p2)
 	const struct prep_vertex *tv1 = *(struct prep_vertex **)p1;
 	const struct prep_vertex *tv2 = *(struct prep_vertex **)p2;
 	struct br_vertex *v1,*v2;
-	int i;
+	int i, order;
 
 	ASSERT(compareModel != NULL);
 
 	/*
 	 * Compare material
 	 */
-	if(compareModel->faces[tv1->f].material > compareModel->faces[tv2->f].material)
-		return 1;
-	if(compareModel->faces[tv1->f].material < compareModel->faces[tv2->f].material)
-		return -1;
+	order = CompareMaterials(compareModel->faces[tv1->f].material, compareModel->faces[tv2->f].material);
+	if(order != 0)
+		return order;
 
 	if(tv1->v != tv2->v) {
 		v1 = compareModel->vertices+tv1->v;
@@ -294,17 +318,16 @@ static int BR_CALLBACK TVCompare_MVN(const void *p1, const void *p2)
 {
 	const struct prep_vertex *tv1 = *(struct prep_vertex **)p1;
 	const struct prep_vertex *tv2 = *(struct prep_vertex **)p2;
-	int i;
+	int i, order;
 
 	ASSERT(compareModel != NULL);
 
    	/*
 	 * Compare Material
 	 */
-	if(compareModel->faces[tv1->f].material > compareModel->faces[tv2->f].material)
-		return 1;
-	if(compareModel->faces[tv1->f].material < compareModel->faces[tv2->f].material)
-		return -1;
+	order = CompareMaterials(compareModel->faces[tv1->f].material, compareModel->faces[tv2->f].material);
+	if(order != 0)
+		return order;
 
 	if(tv1->v > tv2->v)
 		return 1;
